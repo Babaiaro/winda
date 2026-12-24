@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Winda</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; }
+  input { width: 60%; padding: 6px; font: inherit; }
+  button { padding: 6px 12px; font: inherit; }
+  li { margin-bottom: 14px; }
+  small { color: #666; }
+  #answer { white-space: pre-wrap; }
+</style>
+<h1>Winda</h1>
+<form id="form">
+  <input id="q" type="search" placeholder="Search…" autofocus required>
+  <button>Search</button>
+  <button type="button" id="research">Research</button>
+</form>
+<div id="out"></div>
+<script>
+const out = document.getElementById('out')
+const q = document.getElementById('q')
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+let es
+
+document.getElementById('form').onsubmit = async (e) => {
+  e.preventDefault()
+  es?.close()
+  out.textContent = 'Loading…'
+  const res = await fetch('/api/search?q=' + encodeURIComponent(q.value))
+  const data = await res.json()
+  if (!res.ok) return (out.textContent = data.error)
+  if (!data.results.length) return (out.textContent = 'No results.')
+  out.replaceChildren(el('ol', {}, ...data.results.map((r) => el('li', {},
+    el('a', { href: r.url, target: '_blank', textContent: r.title }), el('br'),
+    el('small', { textContent: r.displayUrl }), el('div', { textContent: r.snippet })))))
+}
+
+document.getElementById('research').onclick = () => {
+  if (!q.value.trim()) return q.focus()
+  es?.close()
+  const status = el('small', { textContent: 'Researching…' })
+  const answer = el('p', { id: 'answer' })
+  const sources = el('ol')
+  out.replaceChildren(status, answer, sources)
+  const cited = []
+
+  es = new EventSource('/api/research?q=' + encodeURIComponent(q.value))
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data)
+    if (ev.type === 'search') status.textContent = `Searching “${ev.query}”…`
+    if (ev.type === 'fetch') status.textContent = `Reading ${ev.url}…`
+    if (ev.type === 'text') answer.append(ev.text)
+    if (ev.type === 'segment') {
+      const nums = ev.citations.map((c) => {
+        if (!cited.includes(c.url)) {
+          cited.push(c.url)
+          sources.append(el('li', {}, el('a', { href: c.url, target: '_blank', textContent: c.title || c.url })))
+        }
+        return cited.indexOf(c.url) + 1
+      })
+      if (nums.length) answer.append(` [${[...new Set(nums)].join(',')}]`)
+    }
+    if (ev.type === 'error') { status.textContent = ev.error; es.close() }
+    if (ev.type === 'done') {
+      status.textContent = ''
+      answer.textContent = answer.textContent.replace(/\*\*|^#+ /gm, '')  // drop Markdown bold/heading marks
+      es.close()
+    }
+  }
+  es.onerror = () => { status.textContent = 'Lost connection to the server.'; es.close() }
+}
+</script>

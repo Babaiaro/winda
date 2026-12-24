@@ -27,11 +27,7 @@ app.get('/api/research', research)
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }))
 
-if (process.env.NODE_ENV === 'production') {
-  const dist = path.join(__dirname, '..', 'dist')
-  app.use(express.static(dist))
-  app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')))
-}
+app.use(express.static(path.join(__dirname, '..', 'public')))
 
 app.listen(PORT, () => {
   const provider = process.env.BRAVE_API_KEY ? 'Brave Search' : 'Wikipedia (no BRAVE_API_KEY set)'
